@@ -1,0 +1,232 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Validation Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() > 0 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, field, maxLen) {
+      return !(field in data) || data[field] == null || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidProduct(data) {
+      return isNonEmptyString(data.name, 300)
+        && isNonEmptyString(data.category, 150)
+        && isOptionalString(data, 'categoryId', 128)
+        && data.price is number && data.price >= 0
+        && data.stock is number && data.stock >= 0
+        && isOptionalString(data, 'description', 10000)
+        && isOptionalString(data, 'image', 900000)
+        && isOptionalString(data, 'mainImage', 900000)
+        && isOptionalString(data, 'videoUrl', 2000)
+        && isOptionalString(data, 'unit', 50)
+        && (!('packageQuantity' in data) || data.packageQuantity == null || (data.packageQuantity is number && data.packageQuantity > 0))
+        && isOptionalString(data, 'packageUnit', 50)
+        && (!('images' in data) || data.images == null || (data.images is list && data.images.size() <= 20));
+    }
+
+    function isValidProductSku(data) {
+      return isNonEmptyString(data.sku, 80)
+        && isNonEmptyString(data.productId, 128)
+        && isOptionalString(data, 'updatedAt', 80);
+    }
+
+    function isValidCategory(data) {
+      return isNonEmptyString(data.name, 150)
+        && isNonEmptyString(data.slug, 150)
+        && isOptionalString(data, 'description', 2000)
+        && isOptionalString(data, 'imageUrl', 900000)
+        && isOptionalString(data, 'imageStoragePath', 500)
+        && (!('status' in data) || data.status == null || (data.status in ['active', 'hidden']))
+        && isOptionalString(data, 'createdAt', 80)
+        && isOptionalString(data, 'updatedAt', 80);
+    }
+
+    function isValidCustomer(data) {
+      return isNonEmptyString(data.email, 254)
+        && isOptionalString(data, 'fullName', 200)
+        && isOptionalString(data, 'phone', 60)
+        && isOptionalString(data, 'address', 500)
+        && (!('codEnabled' in data) || data.codEnabled == null || data.codEnabled is bool)
+        && (!('allowedPaymentMethodIds' in data) || data.allowedPaymentMethodIds == null || (data.allowedPaymentMethodIds is list && data.allowedPaymentMethodIds.size() <= 50))
+        && (!('blockedPaymentMethodIds' in data) || data.blockedPaymentMethodIds == null || (data.blockedPaymentMethodIds is list && data.blockedPaymentMethodIds.size() <= 50));
+    }
+
+    function isValidAdministrator(data) {
+      return isNonEmptyString(data.email, 254)
+        && isOptionalString(data, 'fullName', 200)
+        && (data.adminRole in ['super_admin', 'admin']);
+    }
+
+    function isValidOrder(data) {
+      return isNonEmptyString(data.orderNumber, 80)
+        && isNonEmptyString(data.customerId, 128)
+        && data.totalAmount is number && data.totalAmount >= 0
+        && isOptionalString(data, 'paymentProofUrl', 900000)
+        && isOptionalString(data, 'paymentMethodId', 120)
+        && isOptionalString(data, 'paymentMethodName', 160)
+        && isOptionalString(data, 'paymentMethodType', 60)
+        && isOptionalString(data, 'paymentGatewaySessionId', 200)
+        && isOptionalString(data, 'paymentTransactionId', 200)
+        && isOptionalString(data, 'gcashReferenceNumber', 200)
+        && isOptionalString(data, 'paymentPaidAt', 80)
+        && (!('paymentAttachments' in data) || data.paymentAttachments == null || (data.paymentAttachments is list && data.paymentAttachments.size() <= 20));
+    }
+
+    function isValidPaymentRecord(data) {
+      return isNonEmptyString(data.orderId, 128)
+        && isNonEmptyString(data.orderNumber, 80)
+        && isNonEmptyString(data.customerId, 128)
+        && (data.provider in ['paymongo', 'xendit'])
+        && (data.mode in ['test', 'live'])
+        && data.amount is number && data.amount >= 0
+        && isNonEmptyString(data.idempotencyKey, 200)
+        && (data.status in ['pending_payment', 'processing_payment', 'paid', 'failed', 'cancelled'])
+        && isOptionalString(data, 'gatewaySessionId', 200)
+        && isOptionalString(data, 'gatewayTransactionId', 200)
+        && isOptionalString(data, 'gcashReferenceNumber', 200);
+    }
+
+    function isValidDiscount(data) {
+      return isNonEmptyString(data.code, 64)
+        && data.value is number && data.value >= 0
+        && (data.type in ['percentage', 'fixed', 'free_shipping']);
+    }
+
+    function isValidInventoryMovement(data) {
+      return isNonEmptyString(data.productId, 128)
+        && isNonEmptyString(data.productName, 300)
+        && data.quantityChange is number;
+    }
+
+    function isValidMedia(data) {
+      return isNonEmptyString(data.dataUrl, 950000)
+        && isNonEmptyString(data.mimeType, 100)
+        && isOptionalString(data, 'orderId', 128)
+        && isOptionalString(data, 'uploaderId', 128)
+        && isOptionalString(data, 'storagePath', 500);
+    }
+
+    // Test connection ping path
+    match /test/{docId} {
+      allow read: if true;
+    }
+
+    // Products catalog (permanent production catalog & live stock)
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if true;
+      allow create, update: if isValidId(productId) && isValidProduct(request.resource.data);
+      allow delete: if isValidId(productId);
+    }
+
+    // Atomic SKU uniqueness registry
+    match /productSkus/{skuId} {
+      allow get: if isValidId(skuId);
+      allow list: if true;
+      allow create: if isValidId(skuId) && isValidProductSku(request.resource.data);
+      allow update: if isValidId(skuId)
+        && isValidProductSku(request.resource.data)
+        && resource.data.productId == request.resource.data.productId;
+      allow delete: if isValidId(skuId);
+    }
+
+    // Categories collection
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if true;
+      allow create, update: if isValidId(categoryId) && isValidCategory(request.resource.data);
+      allow delete: if isValidId(categoryId);
+    }
+
+    // Customers collection
+    match /customers/{customerId} {
+      allow get: if isValidId(customerId);
+      allow list: if true;
+      allow create, update: if isValidId(customerId) && isValidCustomer(request.resource.data);
+      allow delete: if isValidId(customerId);
+    }
+
+    // Administrators collection
+    match /administrators/{adminId} {
+      allow get: if isValidId(adminId);
+      allow list: if true;
+      allow create, update: if isValidId(adminId) && isValidAdministrator(request.resource.data);
+      allow delete: if isValidId(adminId);
+    }
+
+    // Orders collection
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId);
+      allow list: if true;
+      allow create, update: if isValidId(orderId) && isValidOrder(request.resource.data);
+      allow delete: if isValidId(orderId);
+    }
+
+    // Merchant Payment Records collection (GCash gateway sessions & verified transactions)
+    match /paymentRecords/{paymentId} {
+      allow get: if isValidId(paymentId);
+      allow list: if true;
+      allow create, update: if isValidId(paymentId) && isValidPaymentRecord(request.resource.data);
+      allow delete: if false;
+    }
+
+    // Discount / promo codes
+    match /discountCodes/{discountId} {
+      allow get: if isValidId(discountId);
+      allow list: if true;
+      allow create, update: if isValidId(discountId) && isValidDiscount(request.resource.data);
+      allow delete: if isValidId(discountId);
+    }
+
+    // Inventory stock movement logs (append-only)
+    match /inventoryMovements/{movementId} {
+      allow get: if isValidId(movementId);
+      allow list: if true;
+      allow create: if isValidId(movementId) && isValidInventoryMovement(request.resource.data);
+      allow update, delete: if false;
+    }
+
+    // Administrator activity / audit logs (immutable append-only)
+    match /adminActivityLogs/{logId} {
+      allow get: if isValidId(logId);
+      allow list: if true;
+      allow create: if isValidId(logId) && isNonEmptyString(request.resource.data.action, 150);
+      allow update, delete: if false;
+    }
+
+    // Transactional email logs (append-only)
+    match /emails/{emailId} {
+      allow get: if isValidId(emailId);
+      allow list: if true;
+      allow create: if isValidId(emailId) && isNonEmptyString(request.resource.data.to, 254);
+      allow update, delete: if false;
+    }
+
+    // Store settings (settings/store, settings/slideshow, settings/bootstrap)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId);
+      allow list: if true;
+      allow create, update: if isValidId(settingId);
+      allow delete: if false;
+    }
+
+    // Permanent cloud media assets (uploaded product photos, slideshow images, payment proofs)
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if true;
+      allow create, update: if isValidId(mediaId) && isValidMedia(request.resource.data);
+      allow delete: if isValidId(mediaId);
+    }
+  }
+}

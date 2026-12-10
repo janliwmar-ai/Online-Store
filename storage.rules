@@ -1,0 +1,42 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Publicly readable product catalog & storefront showcase media
+    match /products/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    match /hero/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null;
+    }
+
+    match /categories/{allPaths=**} {
+      allow read: if true;
+      allow write: if request.auth != null
+        && request.resource.size <= 10 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|jpg|png|webp|gif)');
+    }
+
+    // Private customer payment receipts & order attachments: restricted access only
+    match /payment_proofs/{customerId}/{fileName} {
+      allow read: if request.auth != null && (
+        request.auth.uid == customerId ||
+        firestore.exists(/databases/ai-studio-remixremixlumina-2d8cbe08-6488-410d-8ae2-8216d9c9cfc6/documents/administrators/$(request.auth.uid))
+      );
+      allow write: if request.auth != null
+        && request.auth.uid == customerId
+        && request.resource.size <= 10 * 1024 * 1024
+        && (
+          request.resource.contentType.matches('image/(jpeg|jpg|png|webp)') ||
+          request.resource.contentType == 'application/pdf'
+        );
+    }
+
+    // Default deny for everything else
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

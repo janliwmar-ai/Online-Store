@@ -1,0 +1,8 @@
+{
+  "name": "Bubbles Solutions - Professional Dishwashing \u0026 Cleaning E-Commerce",
+  "description": "High-performance eco-friendly dishwashing liquid, concentrates, refills, and household cleaning products with full customer ordering, tracking, and admin dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
